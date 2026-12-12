@@ -56,6 +56,15 @@ pub(crate) fn find_root<F: Fn(f64) -> f64, DF: Fn(f64) -> f64>(
         debug_assert!(val_x.is_finite(), "val_x is not finite");
 
         step = -val_x / deriv_x;
+
+        // A Newton step below the requested accuracy means `x` has
+        // converged. Check this before the bracket safeguard: a step too
+        // small to move `x` can leave `new_x == x == upper` (or lower), and
+        // the loop would then bisect away from a root it already reached.
+        if step.abs() <= x_error {
+            return x;
+        }
+
         let mut new_x = x + step;
 
         if new_x <= lower || new_x >= upper {

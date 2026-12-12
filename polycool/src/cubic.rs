@@ -203,4 +203,33 @@ mod tests {
         assert_eq!(roots.len(), 1);
         assert!(roots[0].abs() <= 1e-6);
     }
+
+    // A Newton iterate that lands on the root must not be thrown away by the
+    // bracket safeguard. Here the second iterate is on the root, but its next
+    // step is below one ulp, so `new_x` equals the bracket's upper end and the
+    // loop used to bisect away from it, returning a root `x_error` off after
+    // dozens of extra iterations.
+    #[test]
+    fn newton_root_is_not_discarded() {
+        let (p0, p1, p2, p3) = (
+            -1294543.0464078144_f64,
+            -862867.0464078144,
+            -431191.04640781437,
+            484.95359218572855,
+        );
+        let y = -1212.1164906668191;
+        let c3 = p3 - 3.0 * p2 + 3.0 * p1 - p0;
+        let c2 = 3.0 * (p2 - 2.0 * p1 + p0);
+        let c1 = 3.0 * (p1 - p0);
+        let c0 = p0 - y;
+        let cubic = Cubic::new([c0, c1, c2, c3]);
+        let root = cubic.roots_between(0.0, 1.0, 1e-12)[0];
+        // The exact root is 0.9986895495056072 and Newton reaches
+        // 0.9986895495056074 after two iterations. Without the fix the
+        // result was 0.9986895495047003, ~900 ulps off.
+        assert!(
+            (root - 0.9986895495056072).abs() < 1e-13,
+            "root {root} is not within rounding of the true root"
+        );
+    }
 }
