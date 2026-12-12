@@ -344,9 +344,12 @@ pub fn simplify_bezpath(
             if let Some(last) = last_seg {
                 let last_tan = last.tangents().1;
                 let this_tan = seg.tangents().0;
-                if last_tan.cross(this_tan).abs()
-                    > last_tan.dot(this_tan).abs() * options.angle_thresh
-                {
+                let dot = last_tan.dot(this_tan);
+                // A negative dot product means the path folds back on itself.
+                // The angle threshold alone can't catch that: the ratio of cross
+                // to dot is the tangent of the turn, which is the same for a fold
+                // as for a small turn, so treat the fold as a corner.
+                if dot < 0.0 || last_tan.cross(this_tan).abs() > dot.abs() * options.angle_thresh {
                     state.flush(accuracy, options);
                 }
             }
@@ -378,9 +381,9 @@ impl SimplifyOptions {
 
 #[cfg(test)]
 mod tests {
-    use crate::BezPath;
+    use crate::{BezPath, Shape};
 
-    use super::{SimplifyBezPath, SimplifyOptions, simplify_bezpath};
+    use super::{SimplifyBezPath, SimplifyOptLevel, SimplifyOptions, simplify_bezpath};
 
     #[test]
     fn simplify_lines_corner() {
@@ -424,5 +427,34 @@ mod tests {
         path.close_path();
         let fit = crate::fit_to_bezpath_opt(&SimplifyBezPath::new(&path), 2.0);
         assert!(!fit.is_empty());
+    }
+
+    // Regression test for #604: the last leg reverses direction, but the corner
+    // test compared against the absolute value of the dot product, so a fold
+    // scored like a straight join. The fitter was handed a run that doubles back
+    // and emitted a control point thousands of units outside the input.
+    #[test]
+    fn fit_opt_simplify_fold() {
+        const PTS: &[(f64, f64)] = &[
+            (486.53000000000003, 325.49),
+            (488.93, 324.68),
+            (491.41, 324.18),
+            (493.93, 324.0),
+            (415.74, 324.0),
+        ];
+        let mut path = BezPath::new();
+        path.move_to(PTS[0]);
+        for &p in &PTS[1..] {
+            path.line_to(p);
+        }
+        let options = SimplifyOptions::default()
+            .angle_thresh(0.25)
+            .opt_level(SimplifyOptLevel::Optimize);
+        let simplified = simplify_bezpath(path, 2.0, &options);
+        let bounds = simplified.bounding_box();
+        assert!(bounds.x0 >= 415.74 - 2.5, "{bounds:?}");
+        assert!(bounds.x1 <= 493.93 + 2.5, "{bounds:?}");
+        assert!(bounds.y0 >= 324.0 - 2.5, "{bounds:?}");
+        assert!(bounds.y1 <= 325.49 + 2.5, "{bounds:?}");
     }
 }
